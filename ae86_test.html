@@ -1422,6 +1422,8 @@ carGroup.add(headSpot, headSpot.target);
       c.steer = 0;
       c.pitch = 0;
       c.roll = 0;
+      c.pitchVelocity = 0;
+      c.rollVelocity = 0;
       c.rpm = 1100;
       c.slip = 0;
       state.gear = 1;
@@ -1627,37 +1629,43 @@ carGroup.add(headSpot, headSpot.target);
       }
 
       // Brake light intensity feedback
-      tailMat.color.setHex(state.input.brake || state.input.hb ? 0xff1e42 : 0x96142a);
+      tailMat.color.setHex(state.input.brake || state.input.hb ? 0xff1e42 :       // REALISTIC AE86 SUSPENSION — WEIGHT TRANSFER
 
-      // Suspension weight transfer (inverted pitch: braking dips nose, accel squats rear)
-      const accelLong = (driveForce - brakeDecel) * 0.0044;
-      const targetPitch = Math.max(-0.07, Math.min(0.07, -accelLong));
-      const targetRoll = Math.max(-0.09, Math.min(0.09, -c.yawRate * 0.048));
-      c.pitch += (targetPitch - c.pitch) * Math.min(1, dt * 8.5);
-      c.roll += (targetRoll - c.roll) * Math.min(1, dt * 8.5);
+      const longitudinalAccel = driveForce - brakeDecel - drag;
 
-      c.spin += vFwd * dt * 2.8;
-      c.slip = Math.min(1, Math.abs(vLat) / 9);
+      const targetPitch = THREE.MathUtils.clamp(
+        longitudinalAccel * 0.0022,
+        -0.085,
+        0.085
+      );
 
-      const gearRpm = state.gear === 0 ? 1050 : 1200 + (Math.abs(vFwd) * Math.abs(ratio) * 145) % 5800;
-      const targetRpm = state.input.gas ? Math.min(7600, gearRpm + 1400) : Math.max(950, gearRpm * 0.72);
-      c.rpm += (targetRpm - c.rpm) * Math.min(1, dt * 10);
-    }
+      const targetRoll = THREE.MathUtils.clamp(
+        -c.yawRate * 0.048,
+        -0.09,
+        0.09
+      );
 
-    function renderFrame(nowSec, dt) {
-      const c = state.car;
-      carGroup.position.set(c.x, 0, c.z);
-      carGroup.rotation.order = 'YXZ';
-      carGroup.rotation.y = c.yaw;
-      carGroup.rotation.x = c.pitch;
-      carGroup.rotation.z = c.roll;
+      const pitchSpring = 42;
+      const pitchDamping = 11;
+      const rollSpring = 34;
+      const rollDamping = 10;
 
-      for (let i = 0; i < wheelPivots.length; i++) {
-        if (wheelPivots[i].userData.steerable) wheelPivots[i].rotation.y = c.steer;
-        const loadOffset = (i < 2 ? -c.pitch : c.pitch) * 0.45 + (i % 2 === 0 ? c.roll : -c.roll) * 0.35;
-        wheelPivots[i].position.y = Math.max(0.28, Math.min(0.44, 0.36 + loadOffset));
-        wheelSpinners[i].rotation.x = -c.spin;
-      }
+      const pitchAcceleration =
+        (targetPitch - c.pitch) * pitchSpring
+        - c.pitchVelocity * pitchDamping;
+
+      const rollAcceleration =
+        (targetRoll - c.roll) * rollSpring
+        - c.rollVelocity * rollDamping;
+
+      c.pitchVelocity += pitchAcceleration * dt;
+      c.rollVelocity += rollAcceleration * dt;
+
+      c.pitch += c.pitchVelocity * dt;
+      c.roll += c.rollVelocity * dt;
+
+      c.pitch = THREE.MathUtils.clamp(c.pitch, -0.11, 0.11);
+      c.roll = THREE.MathUtils.clamp(c.roll, -0.12, 0.12);
 
       // Petals
       const cfg = GFX_MAP[state.gfx] || GFX_MAP.bal;
